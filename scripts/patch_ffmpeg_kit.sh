@@ -4,13 +4,14 @@ set -euo pipefail
 FFMPEG_KIT_DIR="${1:-$(pwd)}"
 FUNC_ANDROID="${FFMPEG_KIT_DIR}/scripts/function-android.sh"
 X265_SCRIPT="${FFMPEG_KIT_DIR}/scripts/android/x265.sh"
+TWOLAME_SCRIPT="${FFMPEG_KIT_DIR}/scripts/android/twolame.sh"
 
 if [ ! -f "${FUNC_ANDROID}" ]; then
     echo "ERROR: ${FUNC_ANDROID} not found"
     exit 1
 fi
 
-python3 - "${FUNC_ANDROID}" "${X265_SCRIPT}" <<'PY'
+python3 - "${FUNC_ANDROID}" "${X265_SCRIPT}" "${TWOLAME_SCRIPT}" <<'PY'
 import sys
 from pathlib import Path
 
@@ -26,8 +27,6 @@ if "max-page-size=16384" not in text:
     text = text.replace(old_line, new_line, 1)
     func_path.write_text(text, encoding="utf-8")
     print("Patched function-android.sh for 16KB ELF page alignment (-Wl,-z,max-page-size=16384)")
-else:
-    print("function-android.sh already patched for 16KB ELF page alignment")
 
 x265_path = Path(sys.argv[2])
 if x265_path.exists():
@@ -46,4 +45,14 @@ if x265_path.exists():
         x265_text = x265_text.replace("cmake -Wno-dev \\", "cmake -Wno-dev -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \\", 1)
         x265_path.write_text(x265_text, encoding="utf-8")
         print("Patched x265.sh for CMake 4.x compatibility")
+
+twolame_path = Path(sys.argv[3])
+if twolame_path.exists():
+    tl_text = twolame_path.read_text(encoding="utf-8")
+    old_tl = "NOCONFIGURE=1 ./autogen.sh || return 1"
+    new_tl = "autoreconf -fi || return 1"
+    if old_tl in tl_text:
+        tl_text = tl_text.replace(old_tl, new_tl, 1)
+        twolame_path.write_text(tl_text, encoding="utf-8")
+        print("Patched twolame.sh to use autoreconf -fi")
 PY
