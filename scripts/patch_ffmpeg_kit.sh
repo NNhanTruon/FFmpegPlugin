@@ -34,19 +34,23 @@ if ffmpeg_path.exists():
     ff_text = ffmpeg_path.read_text(encoding="utf-8")
     cfg_anchor = 'if [[ -z ${NO_OUTPUT_REDIRECTION} ]]; then\n  make -j$(get_cpu_count)'
     rpath_snippet = (
-        '# Inject native lld $ORIGIN RUNPATH into ffbuild/config.mak (avoids post-link patchelf)\n'
+        '# Wrap LD in ffbuild/config.mak so lld emits literal $ORIGIN RUNPATH without make/sh expansion\n'
         'if [ -f ffbuild/config.mak ]; then\n'
-        '  sed -i \'s|^LDFLAGS=.*|& -Wl,-rpath,\x27\\$\\$ORIGIN\x27 -Wl,--enable-new-dtags|\' ffbuild/config.mak\n'
-        '  sed -i \'s|^SHFLAGS=.*|& -Wl,-rpath,\x27\\$\\$ORIGIN\x27 -Wl,--enable-new-dtags|\' ffbuild/config.mak\n'
+        '  ORIG_LD=$(grep "^LD=" ffbuild/config.mak | head -n1 | cut -d= -f2-)\n'
+        '  if [ -n "${ORIG_LD}" ] && [ "${ORIG_LD}" != "${PWD}/ffbuild/ld_origin.sh" ]; then\n'
+        '    printf \'#!/bin/bash\\nexec %s "$@" -Wl,-rpath,\x27$ORIGIN\x27 -Wl,--enable-new-dtags\\n\' "${ORIG_LD}" > ffbuild/ld_origin.sh\n'
+        '    chmod +x ffbuild/ld_origin.sh\n'
+        '    sed -i "s|^LD=.*|LD=${PWD}/ffbuild/ld_origin.sh|" ffbuild/config.mak\n'
+        '  fi\n'
         'fi\n\n'
         + cfg_anchor
     )
-    if "ffbuild/config.mak" not in ff_text:
+    if "ld_origin.sh" not in ff_text:
         if cfg_anchor not in ff_text:
             raise SystemExit("ERROR: Could not locate make anchor in ffmpeg.sh")
         ff_text = ff_text.replace(cfg_anchor, rpath_snippet, 1)
         ffmpeg_path.write_text(ff_text, encoding="utf-8")
-        print("Patched ffmpeg.sh to emit native $ORIGIN RUNPATH via lld")
+        print("Patched ffmpeg.sh to emit native $ORIGIN RUNPATH via ld_origin.sh")
 
 x265_path = Path(sys.argv[3])
 if x265_path.exists():
