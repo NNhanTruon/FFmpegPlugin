@@ -210,7 +210,7 @@ public final class FFmpegBridge {
 
     private static String checkDecoders(String bin) {
         boolean hasH264 = false, hasHevc = false, hasH264Mc = false, hasHevcMc = false,
-                hasVpx = false, hasDav1d = false;
+                hasVp9 = false, hasDav1d = false;
         try {
             Process p = new ProcessBuilder(bin, "-decoders").redirectErrorStream(true).start();
             try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
@@ -220,7 +220,7 @@ public final class FFmpegBridge {
                     if (line.contains(" hevc ")) hasHevc = true;
                     if (line.contains(" h264_mediacodec ")) hasH264Mc = true;
                     if (line.contains(" hevc_mediacodec ")) hasHevcMc = true;
-                    if (line.contains(" libvpx ")) hasVpx = true;
+                    if (line.contains(" vp9 ")) hasVp9 = true;
                     if (line.contains(" libdav1d ")) hasDav1d = true;
                 }
             }
@@ -229,8 +229,8 @@ public final class FFmpegBridge {
             return "decodersCheckError=" + t.getMessage() + "\n";
         }
         return String.format(Locale.US,
-                "cliDecoders: h264=%s hevc=%s h264_mediacodec=%s hevc_mediacodec=%s libvpx=%s libdav1d=%s\n",
-                hasH264, hasHevc, hasH264Mc, hasHevcMc, hasVpx, hasDav1d);
+                "cliDecoders: h264=%s hevc=%s h264_mediacodec=%s hevc_mediacodec=%s vp9=%s libdav1d=%s\n",
+                hasH264, hasHevc, hasH264Mc, hasHevcMc, hasVp9, hasDav1d);
     }
 
     public static String buildFullDiagnosticReport(Context context) {

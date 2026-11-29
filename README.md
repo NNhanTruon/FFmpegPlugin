@@ -4,7 +4,7 @@ FFmpeg plugin and native multimedia/GLES diagnostic bridge for **PojavLauncher**
 
 ## Key Improvements
 
-- **H.264 & H.265/HEVC Hardware + Software Decoding/Encoding**: Enables Android NDK `AMediaCodec` (`--enable-android-media-codec` for `h264_mediacodec`, `hevc_mediacodec`, `vp8_mediacodec`, `vp9_mediacodec`, `av1_mediacodec`) alongside software `h264`/`hevc`/`libx264`/`libx265`/`libvpx`/`libdav1d` and `android-zlib`.
+- **H.264 & H.265/HEVC Hardware + Software Decoding/Encoding**: Enables Android NDK `AMediaCodec` (`--enable-android-media-codec` for `h264_mediacodec`, `hevc_mediacodec`, `vp8_mediacodec`, `vp9_mediacodec`, `av1_mediacodec`) alongside software `h264`/`hevc`/`vp8`/`vp9`/`libx264`/`libx265`/`libdav1d` and `android-zlib`.
 - **Self-Contained Linking & Android 15+ Support**: Sets `DT_RUNPATH=$ORIGIN` on `libffmpeg.so`, `libffprobe.so`, and all `libav*.so`/`libsw*.so` libraries, plus 16 KB ELF page alignment (`-Wl,-z,max-page-size=16384`).
 - **Native Bridge (`libffmpeg_bridge.so`) & On-Device Diagnostics**: Includes intelligent HW/SW decoder selection, runtime Mali/Immortalis/Adreno/PowerVR OpenGL ES capability detection, portable YUV420P/NV12/NV21/RGBA texture upload with PBO/fence sync and ES 2.0 fallback, PTS frame pacing, and an in-app `DiagnosticActivity` self-test & benchmark tool.
 

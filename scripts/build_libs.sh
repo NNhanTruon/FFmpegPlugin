@@ -55,7 +55,6 @@ cd ffmpeg-kit
     --enable-android-zlib \
     --enable-x264 \
     --enable-x265 \
-    --enable-libvpx \
     --enable-dav1d \
     --enable-libtheora \
     --enable-opus \
