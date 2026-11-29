@@ -80,7 +80,7 @@ jobs:
       - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm yasm autogen automake autoconf libtool pkg-config meson ninja-build patchelf binutils zip unzip
+          sudo apt-get install -y nasm yasm autogen automake autoconf libtool libtool-bin pkg-config meson ninja-build patchelf binutils zip unzip
 
       - name: Grant execute permissions
         run: chmod +x gradlew scripts/*.sh
