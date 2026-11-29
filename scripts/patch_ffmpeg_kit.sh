@@ -3,6 +3,7 @@ set -euo pipefail
 
 FFMPEG_KIT_DIR="${1:-$(pwd)}"
 FUNC_ANDROID="${FFMPEG_KIT_DIR}/scripts/function-android.sh"
+FFMPEG_SCRIPT="${FFMPEG_KIT_DIR}/scripts/android/ffmpeg.sh"
 X265_SCRIPT="${FFMPEG_KIT_DIR}/scripts/android/x265.sh"
 TWOLAME_SCRIPT="${FFMPEG_KIT_DIR}/scripts/android/twolame.sh"
 
@@ -11,7 +12,7 @@ if [ ! -f "${FUNC_ANDROID}" ]; then
     exit 1
 fi
 
-python3 - "${FUNC_ANDROID}" "${X265_SCRIPT}" "${TWOLAME_SCRIPT}" <<'PY'
+python3 - "${FUNC_ANDROID}" "${FFMPEG_SCRIPT}" "${X265_SCRIPT}" "${TWOLAME_SCRIPT}" <<'PY'
 import sys
 from pathlib import Path
 
@@ -28,7 +29,26 @@ if "max-page-size=16384" not in text:
     func_path.write_text(text, encoding="utf-8")
     print("Patched function-android.sh for 16KB ELF page alignment (-Wl,-z,max-page-size=16384)")
 
-x265_path = Path(sys.argv[2])
+ffmpeg_path = Path(sys.argv[2])
+if ffmpeg_path.exists():
+    ff_text = ffmpeg_path.read_text(encoding="utf-8")
+    cfg_anchor = 'if [[ -z ${NO_OUTPUT_REDIRECTION} ]]; then\n  make -j$(get_cpu_count)'
+    rpath_snippet = (
+        '# Inject native lld $ORIGIN RUNPATH into ffbuild/config.mak (avoids post-link patchelf)\n'
+        'if [ -f ffbuild/config.mak ]; then\n'
+        '  sed -i \'s|^LDFLAGS=.*|& -Wl,-rpath,\x27\\$\\$ORIGIN\x27 -Wl,--enable-new-dtags|\' ffbuild/config.mak\n'
+        '  sed -i \'s|^SHFLAGS=.*|& -Wl,-rpath,\x27\\$\\$ORIGIN\x27 -Wl,--enable-new-dtags|\' ffbuild/config.mak\n'
+        'fi\n\n'
+        + cfg_anchor
+    )
+    if "ffbuild/config.mak" not in ff_text:
+        if cfg_anchor not in ff_text:
+            raise SystemExit("ERROR: Could not locate make anchor in ffmpeg.sh")
+        ff_text = ff_text.replace(cfg_anchor, rpath_snippet, 1)
+        ffmpeg_path.write_text(ff_text, encoding="utf-8")
+        print("Patched ffmpeg.sh to emit native $ORIGIN RUNPATH via lld")
+
+x265_path = Path(sys.argv[3])
 if x265_path.exists():
     x265_text = x265_path.read_text(encoding="utf-8")
     anchor = '${SED_INLINE} \'s/gnu++98/c++11/g\' "${BASEDIR}"/src/"${LIB_NAME}"/source/CMakeLists.txt || return 1'
@@ -46,7 +66,7 @@ if x265_path.exists():
         x265_path.write_text(x265_text, encoding="utf-8")
         print("Patched x265.sh for CMake 4.x compatibility")
 
-twolame_path = Path(sys.argv[3])
+twolame_path = Path(sys.argv[4])
 if twolame_path.exists():
     tl_text = twolame_path.read_text(encoding="utf-8")
     old_tl = "NOCONFIGURE=1 ./autogen.sh || return 1"

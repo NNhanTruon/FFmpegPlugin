@@ -34,30 +34,34 @@ for abi_dir in "${JNILIBS_ROOT}"/*; do
         [ -f "${so}" ] || continue
         name="$(basename "${so}")"
 
-        # 1. Check 16KB (0x4000) LOAD segment alignment on 64-bit ABIs (and all NDK-built libs)
+        # 1. Check 16KB (0x4000) LOAD segment alignment on 64-bit ABIs
         bad_align="$("${READELF_BIN}" -lW "${so}" | awk '$1 == "LOAD" && $NF != "0x4000" && $NF != "0x10000" { print $NF; exit }')"
         if [ -n "${bad_align}" ]; then
             if [ "${abi}" = "arm64-v8a" ] || [ "${abi}" = "x86_64" ]; then
                 echo "ERROR: ${abi}/${name} has non-16KB LOAD alignment: ${bad_align}"
                 fail=1
-            else
-                echo "WARN: ${abi}/${name} LOAD alignment is ${bad_align}"
             fi
         fi
 
-        # 2. Check DT_RUNPATH=$ORIGIN on executables & FFmpeg shared libraries
+        # 2. Verify valid DT_HASH or DT_GNU_HASH exists (detects patchelf/ELF corruption)
+        if ! "${READELF_BIN}" -d "${so}" | grep -qE "\(GNU_HASH\)|\(HASH\)"; then
+            echo "ERROR: ${abi}/${name} missing DT_HASH/DT_GNU_HASH (corrupted ELF dynamic table)"
+            fail=1
+        fi
+
+        # 3. Verify exact [$ORIGIN] DT_RUNPATH on executables & FFmpeg shared libraries
         case "${name}" in
             libffmpeg.so|libffprobe.so|libav*.so|libsw*.so)
                 rpath="$("${READELF_BIN}" -d "${so}" | grep -E "RUNPATH|RPATH" || true)"
-                if ! echo "${rpath}" | grep -q '\$ORIGIN'; then
-                    echo "ERROR: ${abi}/${name} missing \$ORIGIN RUNPATH/RPATH (got: ${rpath})"
+                if ! echo "${rpath}" | grep -Fq '[$ORIGIN]'; then
+                    echo "ERROR: ${abi}/${name} missing exact [\$ORIGIN] RUNPATH (got: ${rpath})"
                     fail=1
                 fi
                 ;;
         esac
     done
 
-    # 3. Verify MediaCodec & zlib linkage in libavcodec*.so
+    # 4. Verify MediaCodec & zlib linkage in libavcodec*.so
     avcodec_so="$(find "${abi_dir}" -maxdepth 1 -name 'libavcodec*.so' | head -n 1 || true)"
     if [ -n "${avcodec_so}" ]; then
         needed="$("${READELF_BIN}" -d "${avcodec_so}" | grep NEEDED || true)"

@@ -117,6 +117,10 @@ jobs:
             unzip -l "${APK_PATH}" | grep -q "lib/${abi}/libffmpeg_bridge.so"
             unzip -l "${APK_PATH}" | grep -q "lib/${abi}/libavcodec"
           done
+          mkdir -p /tmp/apk_verify
+          unzip -oq "${APK_PATH}" 'lib/arm64-v8a/libffmpeg_bridge.so' -d /tmp/apk_verify
+          readelf -d /tmp/apk_verify/lib/arm64-v8a/libffmpeg_bridge.so | grep -Fq '[$ORIGIN]'
+          readelf -d /tmp/apk_verify/lib/arm64-v8a/libffmpeg_bridge.so | grep -qE '\(GNU_HASH\)|\(HASH\)'
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

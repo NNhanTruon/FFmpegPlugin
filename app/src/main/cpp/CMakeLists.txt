@@ -25,9 +25,18 @@ target_compile_options(ffmpeg_bridge PRIVATE
 )
 
 # Android 15+ 16 KB page-size alignment + self-contained $ORIGIN rpath
+set(CMAKE_SKIP_RPATH FALSE)
+set(CMAKE_SKIP_BUILD_RPATH FALSE)
+set(CMAKE_SKIP_INSTALL_RPATH FALSE)
+
+set_target_properties(ffmpeg_bridge PROPERTIES
+    BUILD_RPATH "\$ORIGIN"
+    INSTALL_RPATH "\$ORIGIN"
+    BUILD_WITH_INSTALL_RPATH TRUE
+)
+
 target_link_options(ffmpeg_bridge PRIVATE
     -Wl,-z,max-page-size=16384
-    -Wl,-rpath,\$ORIGIN
     -Wl,--enable-new-dtags
 )
 

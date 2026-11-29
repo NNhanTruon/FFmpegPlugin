@@ -94,15 +94,6 @@ copy_libs() {
     if [ -d "${src_base}/include" ]; then
         cp -a "${src_base}/include/." "${dst_inc}/"
     fi
-
-    if command -v patchelf >/dev/null 2>&1; then
-        for so in "${dst_lib}"/*.so; do
-            [ -f "${so}" ] || continue
-            patchelf --set-rpath '$ORIGIN' "${so}"
-        done
-    else
-        echo "WARNING: patchelf not found; DT_RUNPATH=\$ORIGIN was not applied!"
-    fi
 }
 
 if has_abi "armeabi-v7a"; then copy_libs "armeabi-v7a" "android-arm-neon"; fi
