@@ -43,6 +43,7 @@ if ! has_abi "x86_64"; then
     ARCH_FLAGS+=" --disable-x86-64"
 fi
 
+export CMAKE_POLICY_VERSION_MINIMUM=3.5
 echo "Building FFmpeg-Kit for ABIs: ${FFMPEG_ABIS}"
 cd ffmpeg-kit
 ./android.sh \
