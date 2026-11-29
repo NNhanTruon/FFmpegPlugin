@@ -2,44 +2,136 @@ name: Android CI
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "master", "overhaul/**" ]
   pull_request:
     branches: [ "master" ]
   workflow_dispatch:
+    inputs:
+      abis:
+        description: 'Space-separated ABIs to build (default: all 4)'
+        required: false
+        default: 'armeabi-v7a arm64-v8a x86 x86_64'
 
 jobs:
-  build:
+  host-tests:
+    name: Host Unit Tests & Media Matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
+      - name: Install host test & FFmpeg dev dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config ffmpeg \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
+
+      - name: Build and run C/C++ unit tests (CTest)
+        run: |
+          cmake -S tests -B build-host-tests -G Ninja
+          cmake --build build-host-tests -j"$(nproc)"
+          ctest --test-dir build-host-tests --output-on-failure
+
+      - name: Run FFmpeg H.264/H.265 CLI & C pipeline benchmark matrix
+        run: |
+          chmod +x tests/run_cli_media_tests.sh
+          ./tests/run_cli_media_tests.sh build-host-tests | tee host-media-benchmark.log
+
+      - name: Upload host test & benchmark log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-test-logs-${{ github.run_number }}
+          path: host-media-benchmark.log
+
+  build:
+    name: Build Android FFmpeg Plugin
+    needs: host-tests
     runs-on: ubuntu-latest
     env:
       FFMPEG_PLUGIN_KEYSTORE_PASSWORD: ${{ secrets.FFMPEG_PLUGIN_KEYSTORE_PASSWORD }}
+      FFMPEG_ABIS: ${{ github.event.inputs.abis || 'armeabi-v7a arm64-v8a x86 x86_64' }}
+
     steps:
-    - uses: actions/checkout@v3
-    - name: set up JDK 11
-      uses: actions/setup-java@v3
-      with:
-        java-version: '11'
-        distribution: 'temurin'
-        cache: gradle
+      - uses: actions/checkout@v4
 
-    - name: Grant execute permission for gradlew
-      run: chmod +x gradlew
-    - name: Build with Gradle
-      run: |
-        sudo apt install nasm autogen
-        ./scripts/setup_environ.sh
-        ./scripts/build_libs.sh
-        ./gradlew assembleRelease
-        ./gradlew bundleRelease
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'gradle'
 
-    - name: Upload APK
-      uses: actions/upload-artifact@v4
-      with:
-        name: app-release
-        path: app/build/outputs/apk/release/app-release.apk
+      - name: Configure Android SDK and NDK environment
+        run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          NDK_DIR="${ANDROID_NDK_ROOT:-}"
+          if [ -z "${NDK_DIR}" ] || [ ! -d "${NDK_DIR}" ]; then
+            NDK_DIR="$(ls -1d "${SDK_DIR}"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "${NDK_DIR}" ] || [ ! -d "${NDK_DIR}" ]; then
+            echo "ERROR: Android NDK not found under ${SDK_DIR}/ndk"
+            exit 1
+          fi
+          echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=${NDK_DIR}" >> "$GITHUB_ENV"
+          echo "Using SDK=${SDK_DIR} NDK=${NDK_DIR}"
 
-    - name: Upload AAB
-      uses: actions/upload-artifact@v4
-      with:
-        name: app-release-aab
-        path: app/build/outputs/bundle/release/app-release.aab
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm yasm autogen automake autoconf libtool pkg-config meson ninja-build patchelf binutils zip unzip
+
+      - name: Grant execute permissions
+        run: chmod +x gradlew scripts/*.sh
+
+      - name: Prepare FFmpeg-Kit environment
+        run: ./scripts/setup_environ.sh
+
+      - name: Build native FFmpeg libraries & verify ELF binaries
+        run: ./scripts/build_libs.sh
+
+      - name: Preserve FFmpeg-Kit build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-native-build-log-${{ github.run_number }}
+          path: ffmpeg-kit/build.log
+          if-no-files-found: ignore
+
+      - name: Run Gradle JVM unit tests and build APK / AAB
+        run: |
+          ./gradlew testDebugUnitTest assembleDebug assembleRelease bundleRelease
+
+      - name: Validate generated APK contents
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "${APK_PATH}" ]; then
+            APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          fi
+          echo "Inspecting ${APK_PATH}"
+          unzip -l "${APK_PATH}"
+          for abi in ${FFMPEG_ABIS}; do
+            unzip -l "${APK_PATH}" | grep -q "lib/${abi}/libffmpeg.so"
+            unzip -l "${APK_PATH}" | grep -q "lib/${abi}/libffprobe.so"
+            unzip -l "${APK_PATH}" | grep -q "lib/${abi}/libffmpeg_bridge.so"
+            unzip -l "${APK_PATH}" | grep -q "lib/${abi}/libavcodec"
+          done
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-plugin-debug-apk-${{ github.run_number }}-${{ github.sha }}
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-plugin-release-apk-${{ github.run_number }}-${{ github.sha }}
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Upload Release AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-plugin-release-aab-${{ github.run_number }}-${{ github.sha }}
+          path: app/build/outputs/bundle/release/app-release.aab

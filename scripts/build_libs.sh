@@ -1,46 +1,113 @@
 #!/bin/bash
-if [ -z $ANDROID_SDK_ROOT ]; then
-    echo "ANDROID_SDK_ROOT not set"
+set -euo pipefail
+
+if [ -z "${ANDROID_SDK_ROOT:-}" ]; then
+    echo "ERROR: ANDROID_SDK_ROOT not set"
     exit 1
 fi
-if [ -z $ANDROID_NDK_ROOT ]; then
-    echo "ANDROID_NDK_ROOT not set"
+if [ -z "${ANDROID_NDK_ROOT:-}" ]; then
+    echo "ERROR: ANDROID_NDK_ROOT not set"
     exit 1
 fi
-if [[ "$PWD" == *scripts ]]; then
-   cd ..
-fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${REPO_ROOT}"
+
 if [ ! -e ./ffmpeg-kit ]; then
-  echo "No ffmpeg-kit. Did you run setup_environ.sh first?"
-  exit 1
+    echo "ERROR: No ffmpeg-kit directory. Run ./scripts/setup_environ.sh first."
+    exit 1
 fi
-cd ffmpeg-kit
-./android.sh --api-level=24 --enable-gpl --enable-shine --enable-x264 --enable-x265 --enable-libtheora --enable-opus --enable-libvorbis --enable-twolame
-function copy_libs {
-   if [ -e ../app/libs/lib/$1/ ]; then
-      rm -r ../app/libs/lib/$1/*
-   else
-      mkdir ../app/libs/lib/$1/
-   fi
-   cp -t ../app/libs/lib/$1/ prebuilt/$2/ffmpeg/bin/* prebuilt/$2/ffmpeg/lib/*
-   mv ../app/libs/lib/$1/ffmpeg ../app/libs/lib/$1/libffmpeg.so
-   mv ../app/libs/lib/$1/ffprobe ../app/libs/lib/$1/libffprobe.so
-   cp android/libs/$1/libc++_shared.so ../app/libs/lib/$1/
+
+# Allow FFMPEG_ABIS="arm64-v8a" for fast targeted builds, or default to all 4 ABIs.
+FFMPEG_ABIS="${FFMPEG_ABIS:-armeabi-v7a arm64-v8a x86 x86_64}"
+ARCH_FLAGS="--disable-arm-v7a"
+
+has_abi() {
+    case " ${FFMPEG_ABIS} " in
+        *" $1 "*) return 0 ;;
+        *) return 1 ;;
+    esac
 }
 
-if [ ! -e ../app/libs ]; then
-      mkdir ../app/libs
+if ! has_abi "armeabi-v7a"; then
+    ARCH_FLAGS+=" --disable-arm-v7a-neon"
+fi
+if ! has_abi "arm64-v8a"; then
+    ARCH_FLAGS+=" --disable-arm64-v8a"
+fi
+if ! has_abi "x86"; then
+    ARCH_FLAGS+=" --disable-x86"
+fi
+if ! has_abi "x86_64"; then
+    ARCH_FLAGS+=" --disable-x86-64"
 fi
 
-if [ ! -e ../app/libs/lib ]; then
-      mkdir ../app/libs/lib
-fi
+echo "Building FFmpeg-Kit for ABIs: ${FFMPEG_ABIS}"
+cd ffmpeg-kit
+./android.sh \
+    --api-level=24 \
+    --no-archive \
+    ${ARCH_FLAGS} \
+    --enable-gpl \
+    --enable-android-media-codec \
+    --enable-android-zlib \
+    --enable-x264 \
+    --enable-x265 \
+    --enable-libvpx \
+    --enable-dav1d \
+    --enable-libtheora \
+    --enable-opus \
+    --enable-libvorbis \
+    --enable-shine \
+    --enable-twolame
 
-copy_libs armeabi-v7a android-arm-neon
-copy_libs arm64-v8a android-arm64
-copy_libs x86 android-x86
-copy_libs x86_64 android-x86_64
-cd ../app/libs/
-rm libraries.jar
-zip -r ./libraries.jar lib/
+cd "${REPO_ROOT}"
 
+JNILIBS_ROOT="${REPO_ROOT}/app/src/main/jniLibs"
+HEADERS_ROOT="${REPO_ROOT}/app/src/main/cpp/third_party/ffmpeg/include"
+mkdir -p "${JNILIBS_ROOT}" "${HEADERS_ROOT}"
+
+copy_libs() {
+    local abi="$1"
+    local prebuilt_arch="$2"
+    local src_base="${REPO_ROOT}/ffmpeg-kit/prebuilt/${prebuilt_arch}/ffmpeg"
+    local dst_lib="${JNILIBS_ROOT}/${abi}"
+    local dst_inc="${HEADERS_ROOT}/${abi}"
+
+    if [ ! -d "${src_base}/bin" ] || [ ! -d "${src_base}/lib" ]; then
+        echo "ERROR: Expected prebuilt FFmpeg outputs missing at ${src_base}"
+        exit 1
+    fi
+
+    rm -rf "${dst_lib}" "${dst_inc}"
+    mkdir -p "${dst_lib}" "${dst_inc}"
+
+    cp -f "${src_base}/bin/ffmpeg" "${dst_lib}/libffmpeg.so"
+    cp -f "${src_base}/bin/ffprobe" "${dst_lib}/libffprobe.so"
+    find "${src_base}/lib" -maxdepth 1 -name '*.so' -exec cp -f {} "${dst_lib}/" \;
+
+    if [ -f "${REPO_ROOT}/ffmpeg-kit/android/libs/${abi}/libc++_shared.so" ]; then
+        cp -f "${REPO_ROOT}/ffmpeg-kit/android/libs/${abi}/libc++_shared.so" "${dst_lib}/"
+    fi
+
+    if [ -d "${src_base}/include" ]; then
+        cp -a "${src_base}/include/." "${dst_inc}/"
+    fi
+
+    if command -v patchelf >/dev/null 2>&1; then
+        for so in "${dst_lib}"/*.so; do
+            [ -f "${so}" ] || continue
+            patchelf --set-rpath '$ORIGIN' "${so}"
+        done
+    else
+        echo "WARNING: patchelf not found; DT_RUNPATH=\$ORIGIN was not applied!"
+    fi
+}
+
+if has_abi "armeabi-v7a"; then copy_libs "armeabi-v7a" "android-arm-neon"; fi
+if has_abi "arm64-v8a";   then copy_libs "arm64-v8a"   "android-arm64"; fi
+if has_abi "x86";         then copy_libs "x86"         "android-x86"; fi
+if has_abi "x86_64";      then copy_libs "x86_64"      "android-x86_64"; fi
+
+bash "${SCRIPT_DIR}/verify_native_libs.sh" "${JNILIBS_ROOT}"

@@ -13,6 +13,10 @@
 /ffmpeg-kit/
 /app/libs/lib/
 /app/libs/libraries.jar
+/app/src/main/jniLibs/
+/app/src/main/cpp/third_party/
+/tests/build/
 .externalNativeBuild
 .cxx
+/app/.cxx/
 local.properties

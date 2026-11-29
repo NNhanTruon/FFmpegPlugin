@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Pojav FFmpeg Plugin</string>
+    <string name="btn_rerun">Run Diagnostics</string>
+    <string name="btn_copy">Copy Report</string>
 </resources>
